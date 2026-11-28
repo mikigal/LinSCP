@@ -28,6 +28,10 @@ and is merged into `master`. The clone had neither the `upstream` remote nor the
   message boxes, dark mode column headers, Properties without themes) are VCL/Win32 only.
   Expat 2.11.0 arrives in `libs/expat`, which is not built (the system expat is used). The only
   conflict was `readme.md` (LinSCP's version kept). No form texts changed.
+- With Qt 6.12.1 the timers of the L3 helpers `WhenModal` and `WhenPopup`
+  (`tests/unit/qt/QtTestTools.h`) leaked: their `deleteLater` runs inside the modal loop, no
+  event loop follows, and Qt no longer deletes such objects when the application ends
+  (LeakSanitizer failed 41 dialog tests, before the merge too). The application owns them.
 
 ## Version numbering (2026-10-26)
 

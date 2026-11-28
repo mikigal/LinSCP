@@ -6,6 +6,7 @@
 #include <QtTools.h>
 
 #include <QApplication>
+#include <QCoreApplication>
 #include <QTest>
 #include <QTimer>
 #include <QWidget>
@@ -16,7 +17,9 @@
 // dialog executed by the test after the call)
 inline void WhenModal(std::function<void(QWidget * Dialog)> Action)
 {
-  QTimer * Timer = new QTimer();
+  // Owned by the application: its deleteLater is not processed when no
+  // event loop runs after the modal one, the application then deletes it
+  QTimer * Timer = new QTimer(QCoreApplication::instance());
   Timer->setInterval(10);
   QObject::connect(Timer, &QTimer::timeout, [Timer, Action]()
   {
@@ -34,7 +37,7 @@ inline void WhenModal(std::function<void(QWidget * Dialog)> Action)
 // The same for the modal window of the name (a dialog over another one)
 inline void WhenModal(const char * Name, std::function<void(QWidget * Dialog)> Action)
 {
-  QTimer * Timer = new QTimer();
+  QTimer * Timer = new QTimer(QCoreApplication::instance());
   Timer->setInterval(10);
   QString AName = QString::fromLatin1(Name);
   QObject::connect(Timer, &QTimer::timeout, [Timer, Action, AName]()
@@ -53,7 +56,7 @@ inline void WhenModal(const char * Name, std::function<void(QWidget * Dialog)> A
 // Runs Action on the popup menu once it shows (QMenu::exec)
 inline void WhenPopup(std::function<void(QWidget * Popup)> Action)
 {
-  QTimer * Timer = new QTimer();
+  QTimer * Timer = new QTimer(QCoreApplication::instance());
   Timer->setInterval(10);
   QObject::connect(Timer, &QTimer::timeout, [Timer, Action]()
   {
