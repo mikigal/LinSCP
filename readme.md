@@ -91,7 +91,7 @@ from WinSCP's own protocol core. It is a port, not a rewrite.
 | **Transfers** | Background queue with parallel connections, resume, transfer settings with presets and rules, file masks, drag and drop |
 | **Synchronization** | Two-way, mirror and timestamp synchronization with a preview checklist, *Keep remote directory up to date* (inotify), *Compare directories*, synchronized browsing |
 | **Editing** | Built-in editor; external editors with automatic upload on save |
-| **Authentication** | Password, keyboard-interactive, public keys (PuTTY `.ppk` and OpenSSH keys), `ssh-agent`, host key and TLS certificate verification, trusted SSH host CAs, master password |
+| **Authentication** | Password, keyboard-interactive, public keys (PuTTY `.ppk` and OpenSSH keys), SSH agents (`ssh-agent`, Bitwarden or any agent socket), host key and TLS certificate verification, trusted SSH host CAs, master password |
 | **Desktop** | Drag and drop to Dolphin/KIO without temporary copies, file clipboard (copy, cut, paste), URL handlers (`sftp`, `scp`, `ftp`, `ftps`, `ftpes`, `dav`, `davs`, `s3`), single instance over D-Bus, notifications, tray icon, sleep or shut down when the queue is done |
 | **Tools** | Find files, properties and `chmod`, checksums, links, console, custom commands, *Open in SSH client* (OpenSSH or PuTTY), generating session URLs and code |
 | **Scripting** | `linscp-cli`: the `winscp.com` scripting language, command-line switches, exit codes and XML log |
