@@ -234,7 +234,7 @@ void TScpCommanderForm::PasteFromClipboard()
     if (FLAGSET(ParsedInfo, piProtocolDefined))
     {
       if (!FLAGSET(ParsedInfo, piUnsafeSettings) ||
-          (MessageDialog(LoadStr(UNSAFE_SESSION), qtConfirmation, qaOK | qaCancel) == qaOK))
+          (MessageDialog(LoadStr(UNSAFE_SESSION), qtWarning, qaOK | qaCancel) == qaOK))
       {
         TOptions Options;
         UnicodeString DownloadFile;

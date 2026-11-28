@@ -21,6 +21,9 @@ and is merged into `master`. The clone had neither the `upstream` remote nor the
   destructor flushes last, so every INI storage leaked a `TStringList` (LeakSanitizer failed
   every test that saves the configuration): the destructor deletes it
   (`core/HierarchicalStorage.cpp`, `LinSCP:` edit).
+- The prompt for a session URL with unsafe settings is a warning instead of a confirmation, as
+  upstream's: in the Login dialog and when pasting a URL (`LoginDialog.cpp`,
+  `ScpCommanderClipboard.cpp`).
 - Upstream's other GUI changes (window placement on the work area, accessibility annotations of
   message boxes, dark mode column headers, Properties without themes) are VCL/Win32 only.
   Expat 2.11.0 arrives in `libs/expat`, which is not built (the system expat is used). The only

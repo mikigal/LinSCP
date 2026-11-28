@@ -1818,7 +1818,7 @@ void TLoginDialog::ParseUrl(const UnicodeString & Url)
     SessionData->ParseUrl(Url, NULL, NULL, ParsedInfo, NULL, NULL, pufPreferProtocol);
     SessionData->RequireDirectories = false;
     if (FLAGSET(ParsedInfo, piUnsafeSettings) &&
-        (MessageDialog(LoadStr(UNSAFE_SESSION), qtConfirmation, qaOK | qaCancel) != qaOK))
+        (MessageDialog(LoadStr(UNSAFE_SESSION), qtWarning, qaOK | qaCancel) != qaOK))
     {
       Abort();
     }
