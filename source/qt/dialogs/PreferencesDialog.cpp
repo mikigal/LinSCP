@@ -49,6 +49,10 @@
 #include <QStandardPaths>
 #include <QToolButton>
 #include <QTreeWidget>
+
+#include <algorithm>
+
+#include <sys/stat.h>
 //---------------------------------------------------------------------------
 const int PrivatePortMin = 49152; // https://en.wikipedia.org/wiki/List_of_TCP_and_UDP_port_numbers#Dynamic,_private_or_ephemeral_ports
 //---------------------------------------------------------------------------
@@ -62,6 +66,13 @@ enum TPreferencesPage
   ppEndurance = 14, ppTransfer = 16, ppWindow = 17, ppApplications = 18, ppSecurity = 19, ppNetwork = 20,
   ppRemote = 21, ppLocal = 22, ppLanguages = 23, ppEditorInternal = 24, ppFileColors = 25
 };
+//---------------------------------------------------------------------------
+// A socket (or anything else an agent might listen on) at the path
+bool AgentSocketExists(const UnicodeString & Path)
+{
+  struct stat Stat;
+  return (stat(::rtl::FileNameToBytes(Path).c_str(), &Stat) == 0) && !S_ISDIR(Stat.st_mode);
+}
 //---------------------------------------------------------------------------
 class TPreferencesDialog : public TTreePagesDialog
 {
@@ -230,6 +241,14 @@ private:
   QCheckBox * UseMasterPasswordCheck;
   QPushButton * SetMasterPasswordButton;
   QCheckBox * SessionRememberPasswordCheck;
+  QComboBox * AuthAgentCombo;
+  QLineEdit * AuthAgentSocketEdit;
+  QLabel * AuthAgentSocketMissingLabel;
+  // The choice of AuthAgentCombo whose socket the edit shows, the socket of
+  // Bitwarden's agent and the custom one (kept while another is shown)
+  int FAuthAgentIndex;
+  UnicodeString FBitwardenAgentSocket;
+  QString FCustomAuthAgentSocket;
   QTreeWidget * SshHostCAsView;
   QPushButton * AddSshHostCAButton;
   QPushButton * EditSshHostCAButton;
@@ -317,6 +336,7 @@ private:
   void EditorFontButtonClick();
   void EditorColorButtonClick(bool Background, const QPoint & Pos);
   void UseMasterPasswordCheckClick();
+  void AuthAgentComboChange();
   void ChangeMasterPassword(const UnicodeString & Message);
   void MasterPasswordChanged(const UnicodeString & Message, TStrings * RecryptPasswordErrors);
   bool CanSetMasterPassword();
@@ -1043,6 +1063,34 @@ void TPreferencesDialog::CreateSecuritySheet()
   QGroupBox * AuthenticationGroup = AddGroup(SecuritySheet, "AuthenticationGroup", tr("Authentication"));
   SessionRememberPasswordCheck =
     AddCheck(AuthenticationGroup, "SessionRememberPasswordCheck", tr("Remember &password for duration of session"));
+  // upstream chooses Pageant or OpenSSH's agent (AuthAgent); here the
+  // socket of the agent (AuthAgentSocket), as the application started from
+  // the desktop does not get the SSH_AUTH_SOCK of the user's shell
+  QHBoxLayout * AuthAgentRow = AddRow(AuthenticationGroup);
+  QLabel * AuthAgentLabel = new QLabel(tr("Aut&hentication agent:"), AuthenticationGroup);
+  AuthAgentLabel->setObjectName(QStringLiteral("AuthAgentLabel"));
+  AuthAgentRow->addWidget(AuthAgentLabel);
+  AuthAgentRow->addStretch(1);
+  AuthAgentCombo = CreateCombo(
+    AuthenticationGroup, "AuthAgentCombo", { tr("SSH_AUTH_SOCK of the environment"), tr("Bitwarden"), tr("Custom socket") });
+  AuthAgentRow->addWidget(AuthAgentCombo);
+  AuthAgentLabel->setBuddy(AuthAgentCombo);
+  QHBoxLayout * AuthAgentSocketRow = AddRow(AuthenticationGroup);
+  QLabel * AuthAgentSocketLabel = new QLabel(tr("Agent &socket:"), AuthenticationGroup);
+  AuthAgentSocketLabel->setObjectName(QStringLiteral("AuthAgentSocketLabel"));
+  AuthAgentSocketRow->addWidget(AuthAgentSocketLabel);
+  AuthAgentSocketEdit = new QLineEdit(AuthenticationGroup);
+  AuthAgentSocketEdit->setObjectName(QStringLiteral("AuthAgentSocketEdit"));
+  AuthAgentSocketEdit->setToolTip(tr("Path to the socket of an agent of the OpenSSH protocol; ~ is the home directory."));
+  AuthAgentSocketRow->addWidget(AuthAgentSocketEdit, 1);
+  AuthAgentSocketLabel->setBuddy(AuthAgentSocketEdit);
+  AuthAgentSocketMissingLabel = new QLabel(AuthenticationGroup);
+  AuthAgentSocketMissingLabel->setObjectName(QStringLiteral("AuthAgentSocketMissingLabel"));
+  AuthAgentSocketMissingLabel->setWordWrap(true);
+  AuthenticationGroup->layout()->addWidget(AuthAgentSocketMissingLabel);
+  FAuthAgentIndex = -1;
+  // Before ConnectControls: the edit is filled before the controls update
+  connect(AuthAgentCombo, &QComboBox::currentIndexChanged, this, [this]() { AuthAgentComboChange(); });
 
   QGroupBox * SshHostCAsGroup = AddGroup(SecuritySheet, "SshHostCAsGroup", tr("Trusted host certification authorities"));
   QHBoxLayout * CAsRow = AddRow(SshHostCAsGroup);
@@ -1571,6 +1619,44 @@ void TPreferencesDialog::LoadConfiguration()
   // security
   BOOLPROP(UseMasterPassword);
   SessionRememberPasswordCheck->setChecked(GUIConfiguration->SessionRememberPassword);
+  {
+    UnicodeString AuthAgentSocket = AppConfiguration->AuthAgentSocket;
+    std::vector<UnicodeString> BitwardenSockets = TAppConfiguration::BitwardenAgentSockets();
+    int AuthAgentIndex;
+    if (AuthAgentSocket.IsEmpty())
+    {
+      AuthAgentIndex = 0;
+    }
+    else if (std::find(BitwardenSockets.begin(), BitwardenSockets.end(), AuthAgentSocket) != BitwardenSockets.end())
+    {
+      AuthAgentIndex = 1;
+    }
+    else
+    {
+      AuthAgentIndex = 2;
+    }
+    // The installed Bitwarden (the first socket that exists), else its native package
+    FBitwardenAgentSocket = BitwardenSockets.front();
+    if (AuthAgentIndex == 1)
+    {
+      FBitwardenAgentSocket = AuthAgentSocket;
+    }
+    else
+    {
+      for (const UnicodeString & Socket : BitwardenSockets)
+      {
+        if (AgentSocketExists(TAppConfiguration::ExpandAuthAgentSocket(Socket)))
+        {
+          FBitwardenAgentSocket = Socket;
+          break;
+        }
+      }
+    }
+    FCustomAuthAgentSocket = (AuthAgentIndex == 2) ? ToQString(AuthAgentSocket) : QString();
+    FAuthAgentIndex = -1;
+    AuthAgentCombo->setCurrentIndex(AuthAgentIndex);
+    AuthAgentComboChange();
+  }
   FSshHostCAPlainList = Configuration->SshHostCAList->GetList();
   UpdateSshHostCAsView();
 
@@ -1895,6 +1981,18 @@ void TPreferencesDialog::SaveConfiguration()
 
   // security
   GUIConfiguration->SessionRememberPassword = SessionRememberPasswordCheck->isChecked();
+  switch (AuthAgentCombo->currentIndex())
+  {
+    case 1:
+      AppConfiguration->AuthAgentSocket = FBitwardenAgentSocket;
+      break;
+    case 2:
+      AppConfiguration->AuthAgentSocket = ToUnicodeString(AuthAgentSocketEdit->text().trimmed());
+      break;
+    default:
+      AppConfiguration->AuthAgentSocket = UnicodeString();
+      break;
+  }
   std::unique_ptr<TSshHostCAList> SshHostCAList(new TSshHostCAList(FSshHostCAPlainList));
   Configuration->SshHostCAList = SshHostCAList.get();
 
@@ -2061,6 +2159,14 @@ void TPreferencesDialog::UpdateControls()
 
   // security
   SetMasterPasswordButton->setEnabled(AppConfiguration->UseMasterPassword);
+  AuthAgentSocketEdit->setReadOnly(AuthAgentCombo->currentIndex() != 2);
+  {
+    UnicodeString AuthAgentSocket = TAppConfiguration::ExpandAuthAgentSocket(ToUnicodeString(AuthAgentSocketEdit->text()));
+    AuthAgentSocketMissingLabel->setVisible(!AuthAgentSocket.IsEmpty() && !AgentSocketExists(AuthAgentSocket));
+    AuthAgentSocketMissingLabel->setText((AuthAgentCombo->currentIndex() == 1) ?
+      tr("The socket does not exist. Is Bitwarden running, with its SSH agent enabled in its settings?") :
+      tr("The socket does not exist. Is the agent running?"));
+  }
   int SshHostCAIndex = ListIndex(SshHostCAsView);
   EditSshHostCAButton->setEnabled(SshHostCAIndex >= 0);
   RemoveSshHostCAButton->setEnabled(SshHostCAIndex >= 0);
@@ -2687,6 +2793,30 @@ void TPreferencesDialog::ChangeMasterPassword(const UnicodeString & Message)
     // upstream's TWinConfiguration::RecryptPasswords: the sessions too
     TTerminalManager::Instance()->RecryptPasswords();
     MasterPasswordChanged(Message, RecryptPasswordErrors.get());
+  }
+}
+//---------------------------------------------------------------------------
+void TPreferencesDialog::AuthAgentComboChange()
+{
+  if (FAuthAgentIndex == 2)
+  {
+    FCustomAuthAgentSocket = AuthAgentSocketEdit->text();
+  }
+  FAuthAgentIndex = AuthAgentCombo->currentIndex();
+  switch (FAuthAgentIndex)
+  {
+    case 1:
+      AuthAgentSocketEdit->setText(ToQString(FBitwardenAgentSocket));
+      AuthAgentSocketEdit->setPlaceholderText(QString());
+      break;
+    case 2:
+      AuthAgentSocketEdit->setText(FCustomAuthAgentSocket);
+      AuthAgentSocketEdit->setPlaceholderText(QStringLiteral("~/.ssh/agent.sock"));
+      break;
+    default:
+      AuthAgentSocketEdit->setText(QString::fromLocal8Bit(qgetenv("SSH_AUTH_SOCK")));
+      AuthAgentSocketEdit->setPlaceholderText(tr("SSH_AUTH_SOCK is not set"));
+      break;
   }
 }
 //---------------------------------------------------------------------------

@@ -14,6 +14,9 @@
 #include <cerrno>
 #include <unistd.h>
 //---------------------------------------------------------------------------
+// PuTTY's unix/agent-client.c
+extern "C" void set_auth_agent_socket(const char * path);
+//---------------------------------------------------------------------------
 TAppConfiguration * AppConfiguration = NULL;
 //---------------------------------------------------------------------------
 class THistoryStrings : public TStringList
@@ -88,6 +91,8 @@ void __fastcall TAppConfiguration::Default()
   FPlainMasterPasswordEncrypt = L"";
   FPlainMasterPasswordDecrypt = L"";
   FMasterPasswordVerifier = L"";
+  FAuthAgentSocket = L"";
+  ApplyAuthAgentSocket();
 
   FConfirmDeleting = true;
   FConfirmTransferring = true;
@@ -573,6 +578,7 @@ THierarchicalStorage * TAppConfiguration::CreateScpStorage(bool & SessionList)
   BLOCK(L"Security", CANCREATE, \
     KEY(Bool,    FUseMasterPassword); \
     KEY(String,  FMasterPasswordVerifier); \
+    KEY(String,  FAuthAgentSocket); \
   );
 //---------------------------------------------------------------------------
 void __fastcall TAppConfiguration::SaveData(THierarchicalStorage * Storage, bool All)
@@ -631,6 +637,7 @@ void __fastcall TAppConfiguration::LoadData(THierarchicalStorage * Storage)
   #define KEYEX(TYPE, VAR, NAME) VAR = Storage->Read ## TYPE(NAME, VAR)
   REGCONFIG(false);
   #undef KEYEX
+  ApplyAuthAgentSocket();
 
   if (Storage->OpenSubKey(L"Bookmarks", false))
   {
@@ -867,6 +874,41 @@ void TAppConfiguration::SetQueueViewHeight(int value)
 void TAppConfiguration::SetSelectMask(UnicodeString value)
 {
   SET_CONFIG_PROPERTY(SelectMask);
+}
+//---------------------------------------------------------------------------
+void TAppConfiguration::SetAuthAgentSocket(UnicodeString value)
+{
+  SET_CONFIG_PROPERTY_EX(AuthAgentSocket, ApplyAuthAgentSocket());
+}
+//---------------------------------------------------------------------------
+UnicodeString TAppConfiguration::ExpandAuthAgentSocket(const UnicodeString & Socket)
+{
+  UnicodeString Result = Socket.Trim();
+  if ((Result == L"~") || StartsStr(L"~/", Result))
+  {
+    Result = ExcludeTrailingPathDelimiter(GetEnvironmentVariable(L"HOME")) + Result.SubString(2, Result.Length() - 1);
+  }
+  return ExpandEnvironmentVariables(Result);
+}
+//---------------------------------------------------------------------------
+UnicodeString TAppConfiguration::ExpandedAuthAgentSocket() const
+{
+  return ExpandAuthAgentSocket(FAuthAgentSocket);
+}
+//---------------------------------------------------------------------------
+std::vector<UnicodeString> TAppConfiguration::BitwardenAgentSockets()
+{
+  return {
+    L"~/.bitwarden-ssh-agent.sock",
+    L"~/.var/app/com.bitwarden.desktop/data/.bitwarden-ssh-agent.sock",
+    L"~/snap/bitwarden/current/.bitwarden-ssh-agent.sock",
+  };
+}
+//---------------------------------------------------------------------------
+void TAppConfiguration::ApplyAuthAgentSocket()
+{
+  UnicodeString Socket = ExpandedAuthAgentSocket();
+  set_auth_agent_socket(Socket.IsEmpty() ? nullptr : rtl::FileNameToBytes(Socket).c_str());
 }
 //---------------------------------------------------------------------------
 void TAppConfiguration::SetSynchronizeSummary(bool value)

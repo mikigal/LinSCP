@@ -19,6 +19,10 @@
 #include <QTreeWidget>
 
 #include <gtest/gtest.h>
+
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 //---------------------------------------------------------------------------
 namespace
 {
@@ -46,6 +50,7 @@ protected:
     AppConfiguration->SwappedPanels = false;
     AppConfiguration->ExplorerKeyboardShortcuts = false;
     AppConfiguration->FileColors = L"";
+    AppConfiguration->AuthAgentSocket = L"";
     Configuration->QueueTransfersLimit = 2;
     GUIConfiguration->CopyParamList = &FCopyParamList;
     AppConfiguration->EditorList = &FEditorList;
@@ -311,5 +316,90 @@ TEST_F(PreferencesDialogTest, Languages)
   EXPECT_TRUE(DoPreferencesDialog(pmDefault));
   EXPECT_EQ(AppConfiguration->Language, UnicodeString(L"PL"));
   AppConfiguration->Language = L"";
+}
+//---------------------------------------------------------------------------
+TEST_F(PreferencesDialogTest, AuthenticationAgentSocket)
+{
+  UnicodeString Home = GetEnvironmentVariable(L"HOME");
+  EXPECT_EQ(TAppConfiguration::ExpandAuthAgentSocket(L"~/agent.sock"), Home + L"/agent.sock");
+  EXPECT_EQ(TAppConfiguration::ExpandAuthAgentSocket(L" /run/agent.sock "), UnicodeString(L"/run/agent.sock"));
+  EXPECT_EQ(TAppConfiguration::ExpandAuthAgentSocket(L"%HOME%/agent.sock"), Home + L"/agent.sock");
+  EXPECT_EQ(TAppConfiguration::ExpandAuthAgentSocket(L""), UnicodeString());
+
+  // Bitwarden's Flatpak is installed: its socket is the one chosen
+  std::filesystem::path Flatpak = std::filesystem::path(getenv("HOME")) / ".var/app/com.bitwarden.desktop/data";
+  std::filesystem::create_directories(Flatpak);
+  std::ofstream(Flatpak / ".bitwarden-ssh-agent.sock");
+  const char * OldAuthSock = getenv("SSH_AUTH_SOCK");
+  std::string SavedAuthSock = (OldAuthSock != nullptr) ? OldAuthSock : "";
+  setenv("SSH_AUTH_SOCK", "/run/environment-agent.sock", 1);
+
+  AppConfiguration->AuthAgentSocket = L"";
+  WhenModal([](QWidget * Dialog)
+  {
+    SelectPage(Dialog, QStringLiteral("Security"));
+    QComboBox * AuthAgentCombo = Child<QComboBox>(Dialog, "AuthAgentCombo");
+    QLineEdit * AuthAgentSocketEdit = Child<QLineEdit>(Dialog, "AuthAgentSocketEdit");
+    QLabel * MissingLabel = Child<QLabel>(Dialog, "AuthAgentSocketMissingLabel");
+    // The environment's socket is shown, not edited
+    EXPECT_EQ(AuthAgentCombo->currentIndex(), 0);
+    EXPECT_EQ(AuthAgentSocketEdit->text(), QStringLiteral("/run/environment-agent.sock"));
+    EXPECT_TRUE(AuthAgentSocketEdit->isReadOnly());
+    EXPECT_FALSE(MissingLabel->isHidden());
+
+    AuthAgentCombo->setCurrentIndex(1);
+    EXPECT_EQ(AuthAgentSocketEdit->text(), QStringLiteral("~/.var/app/com.bitwarden.desktop/data/.bitwarden-ssh-agent.sock"));
+    EXPECT_TRUE(AuthAgentSocketEdit->isReadOnly());
+    EXPECT_TRUE(MissingLabel->isHidden());
+
+    AuthAgentCombo->setCurrentIndex(2);
+    EXPECT_EQ(AuthAgentSocketEdit->text(), QString());
+    EXPECT_FALSE(AuthAgentSocketEdit->isReadOnly());
+    EXPECT_TRUE(MissingLabel->isHidden());
+    AuthAgentSocketEdit->setText(QStringLiteral("~/custom-agent.sock"));
+    EXPECT_FALSE(MissingLabel->isHidden());
+    // The custom socket is kept while another one is shown
+    AuthAgentCombo->setCurrentIndex(0);
+    AuthAgentCombo->setCurrentIndex(2);
+    EXPECT_EQ(AuthAgentSocketEdit->text(), QStringLiteral("~/custom-agent.sock"));
+    Child<QPushButton>(Dialog, "OKButton")->click();
+  });
+  EXPECT_TRUE(DoPreferencesDialog(pmDefault));
+  EXPECT_EQ(AppConfiguration->AuthAgentSocket, UnicodeString(L"~/custom-agent.sock"));
+  EXPECT_EQ(AppConfiguration->ExpandedAuthAgentSocket(), GetEnvironmentVariable(L"HOME") + L"/custom-agent.sock");
+
+  WhenModal([](QWidget * Dialog)
+  {
+    SelectPage(Dialog, QStringLiteral("Security"));
+    QComboBox * AuthAgentCombo = Child<QComboBox>(Dialog, "AuthAgentCombo");
+    EXPECT_EQ(AuthAgentCombo->currentIndex(), 2);
+    EXPECT_EQ(Child<QLineEdit>(Dialog, "AuthAgentSocketEdit")->text(), QStringLiteral("~/custom-agent.sock"));
+    AuthAgentCombo->setCurrentIndex(1);
+    Child<QPushButton>(Dialog, "OKButton")->click();
+  });
+  EXPECT_TRUE(DoPreferencesDialog(pmDefault));
+  EXPECT_EQ(AppConfiguration->AuthAgentSocket, UnicodeString(L"~/.var/app/com.bitwarden.desktop/data/.bitwarden-ssh-agent.sock"));
+
+  // A Bitwarden socket of the configuration is recognized
+  WhenModal([](QWidget * Dialog)
+  {
+    SelectPage(Dialog, QStringLiteral("Security"));
+    QComboBox * AuthAgentCombo = Child<QComboBox>(Dialog, "AuthAgentCombo");
+    EXPECT_EQ(AuthAgentCombo->currentIndex(), 1);
+    AuthAgentCombo->setCurrentIndex(0);
+    Child<QPushButton>(Dialog, "OKButton")->click();
+  });
+  EXPECT_TRUE(DoPreferencesDialog(pmDefault));
+  EXPECT_EQ(AppConfiguration->AuthAgentSocket, UnicodeString());
+
+  if (OldAuthSock != nullptr)
+  {
+    setenv("SSH_AUTH_SOCK", SavedAuthSock.c_str(), 1);
+  }
+  else
+  {
+    unsetenv("SSH_AUTH_SOCK");
+  }
+  std::filesystem::remove_all(std::filesystem::path(getenv("HOME")) / ".var");
 }
 //---------------------------------------------------------------------------

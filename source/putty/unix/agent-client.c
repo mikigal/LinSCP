@@ -14,18 +14,54 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <fcntl.h>
+#include <pthread.h>
 
 #include "putty.h"
 #include "misc.h"
 #include "tree234.h"
 #include "puttymem.h"
 
+/*
+ * WINSCP: the socket of the configuration. It has a mutex of its own, as
+ * the configuration is created (and sets it) before PuTTY is initialized
+ * (putty_section).
+ */
+static char *auth_agent_socket = NULL;
+static pthread_mutex_t auth_agent_socket_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+void set_auth_agent_socket(const char *path)
+{
+    char *copy = (path && *path) ? dupstr(path) : NULL;
+    char *old;
+    pthread_mutex_lock(&auth_agent_socket_mutex);
+    old = auth_agent_socket;
+    auth_agent_socket = copy;
+    pthread_mutex_unlock(&auth_agent_socket_mutex);
+    sfree(old);
+}
+
+/* WINSCP: the path of the agent socket (to be freed), NULL when there is none */
+static char *agent_socket_path(void)
+{
+    char *result = NULL;
+    pthread_mutex_lock(&auth_agent_socket_mutex);
+    if (auth_agent_socket)
+        result = dupstr(auth_agent_socket);
+    pthread_mutex_unlock(&auth_agent_socket_mutex);
+    if (!result) {
+        const char *p = getenv("SSH_AUTH_SOCK");
+        if (p && *p)
+            result = dupstr(p);
+    }
+    return result;
+}
+
 bool agent_exists(void)
 {
-    const char *p = getenv("SSH_AUTH_SOCK");
-    if (p && *p)
-        return true;
-    return false;
+    char *p = agent_socket_path();
+    bool result = (p != NULL);
+    sfree(p);
+    return result;
 }
 
 static tree234 *agent_pending_queries;
@@ -140,45 +176,48 @@ static void agent_select_result(int fd, int event)
     agent_cancel_query(conn);
 }
 
-static const char *agent_socket_path(void)
-{
-    return getenv("SSH_AUTH_SOCK");
-}
-
 Socket *agent_connect(Plug *plug)
 {
-    const char *path = agent_socket_path();
+    char *path = agent_socket_path();
+    Socket *s;
     if (!path)
         return new_error_socket_fmt(plug, "SSH_AUTH_SOCK not set");
-    return sk_new(unix_sock_addr(path), 0, false, false, false, false, plug
+    s = sk_new(unix_sock_addr(path), 0, false, false, false, false, plug
 #ifdef MPEXT
-                  , 0, 0, NULL
+               , 0, 0, NULL
 #endif
-                  );
+               );
+    sfree(path);
+    return s;
 }
 
 agent_pending_query *agent_query(
     strbuf *query, void **out, int *outlen,
     void (*callback)(void *, void *, int), void *callback_ctx, struct callback_set * callback_set) // WINSCP
 {
-    const char *name;
+    char *name; // WINSCP: allocated
     int sock;
     struct sockaddr_un addr;
     int done;
     agent_pending_query *conn;
 
     name = agent_socket_path();
-    if (!name || strlen(name) >= sizeof(addr.sun_path))
+    if (!name || strlen(name) >= sizeof(addr.sun_path)) {
+        sfree(name);
         goto failure;
+    }
 
     sock = socket(PF_UNIX, SOCK_STREAM, 0);
-    if (sock < 0)
+    if (sock < 0) {
+        sfree(name);
         goto failure; // WINSCP: was perror and exit
+    }
 
     cloexec(sock);
 
     addr.sun_family = AF_UNIX;
     strcpy(addr.sun_path, name);
+    sfree(name);
     if (connect(sock, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
         close(sock);
         goto failure;

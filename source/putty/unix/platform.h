@@ -155,6 +155,13 @@ int sk_net_get_fd(Socket *sock);
 SockAddr *unix_sock_addr(const char *path);
 Socket *new_unix_listener(SockAddr *listenaddr, Plug *plug);
 
+/*
+ * agent-client.c: the socket of the authentication agent; SSH_AUTH_SOCK
+ * when NULL or empty (WinSCP's configuration sets it, see
+ * TAppConfiguration::AuthAgentSocket)
+ */
+void set_auth_agent_socket(const char *path); // WINSCP
+
 /* network.c: network error reporting helper taking an OS error code */
 void plug_closing_errno(Plug *plug, int error);
 

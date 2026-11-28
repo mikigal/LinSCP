@@ -216,10 +216,25 @@ public:
   // The history of a combo box (upstream's TCustomWinConfiguration::History)
   TStrings * GetHistory(const UnicodeString Index);
   void SetHistory(const UnicodeString Index, TStrings * value);
+  UnicodeString GetAuthAgentSocket() const { return FAuthAgentSocket; }
+  void SetAuthAgentSocket(UnicodeString value);
+  // The path of the socket of the authentication agent, AuthAgentSocket
+  // expanded, empty for SSH_AUTH_SOCK of the environment
+  UnicodeString ExpandedAuthAgentSocket() const;
+  // A path with ~ (the home directory) and %VARIABLES% expanded
+  static UnicodeString ExpandAuthAgentSocket(const UnicodeString & Socket);
+  // The sockets of Bitwarden's agent (its native packages, Flatpak, Snap),
+  // in the form stored in AuthAgentSocket
+  static std::vector<UnicodeString> BitwardenAgentSockets();
   TMasterPasswordPromptEvent GetOnMasterPasswordPrompt() const { return FOnMasterPasswordPrompt; }
   void SetOnMasterPasswordPrompt(TMasterPasswordPromptEvent Value) { FOnMasterPasswordPrompt = Value; }
 
   __declspec(property(get = GetUseMasterPassword)) bool UseMasterPassword;
+  // The socket of the authentication agent (OpenSSH's protocol, such as
+  // ssh-agent's, Bitwarden's or GNOME Keyring's), with ~ and %VARIABLES%;
+  // SSH_AUTH_SOCK of the environment when empty. The application started
+  // from the desktop does not get the variables of the user's shell.
+  __declspec(property(get = GetAuthAgentSocket, put = SetAuthAgentSocket)) UnicodeString AuthAgentSocket;
   __declspec(property(get = GetConfirmDeleting, put = SetConfirmDeleting)) bool ConfirmDeleting;
   // The copy dialog is shown before transfers
   __declspec(property(get = GetConfirmTransferring, put = SetConfirmTransferring)) bool ConfirmTransferring;
@@ -459,6 +474,7 @@ private:
   UnicodeString FPlainMasterPasswordEncrypt;
   UnicodeString FPlainMasterPasswordDecrypt;
   UnicodeString FMasterPasswordVerifier;
+  UnicodeString FAuthAgentSocket;
   TMasterPasswordPromptEvent FOnMasterPasswordPrompt;
   bool FConfirmDeleting;
   bool FConfirmTransferring;
@@ -499,6 +515,7 @@ private:
   void __fastcall RecryptPasswords(TStrings * RecryptPasswordErrors);
   void ClearHistory();
   void DefaultHistory();
+  void ApplyAuthAgentSocket();
 };
 //---------------------------------------------------------------------------
 extern TAppConfiguration * AppConfiguration;

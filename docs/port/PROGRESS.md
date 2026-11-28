@@ -2,6 +2,26 @@
 
 Newest first. Milestones are defined in `PLAN.md`, section 7.
 
+## Authentication agent socket (2026-11-28)
+
+The SSH agent was reached only through `SSH_AUTH_SOCK`, which the application started from
+the desktop does not get from the user's shell (where agents such as Bitwarden's are often
+exported). Preferences > Security > Authentication chooses the agent socket instead of
+upstream's Pageant/OpenSSH choice (`AuthAgentCombo`): `SSH_AUTH_SOCK` of the environment
+(the default), Bitwarden, or a custom socket.
+
+- The configuration has `Security\AuthAgentSocket` (`TAppConfiguration::AuthAgentSocket`,
+  the CLI reads it too, and `/rawconfig` sets it); empty is `SSH_AUTH_SOCK`. `~` and
+  `%VARIABLES%` are expanded. A configured socket wins over the environment.
+- PuTTY's `unix/agent-client.c` takes it through `set_auth_agent_socket`, under a mutex of its
+  own: the configuration is created (and sets it) before PuTTY is initialized.
+- Bitwarden is one of its known sockets, stored as such (`~/.bitwarden-ssh-agent.sock` of
+  the native packages, Flatpak's in `~/.var/app/com.bitwarden.desktop/data`, Snap's in
+  `~/snap/bitwarden/current`): the first one that exists, else the native one. The dialog
+  warns when the socket does not exist (Bitwarden's agent is off by default).
+- Tests: `PreferencesDialogTest.AuthenticationAgentSocket` (L3), `test_configured_agent_socket`
+  of `test_cli_ssh.py` (L2, an agent of the test's own without `SSH_AUTH_SOCK`).
+
 ## Upstream merge: core 6.7.2 (2026-11-28)
 
 `upstream-converted` converts upstream `ae30304af` (2026-11-26; 40 commits after `246bbd423`)
@@ -421,7 +441,8 @@ Decisions:
   window, and the queue of its session refers to it.
 - Preferences not ported: the pages of the automatic updates and of the Windows shell (Send
   To, the search path), the registry storage and the custom INI file (the INI file is the
-  only storage; its path is shown), the authentication agent (OpenSSH's only), PuTTY's
+  only storage; its path is shown), the authentication agent choice (OpenSSH's only; its
+  socket is chosen instead, see "Authentication agent socket"), PuTTY's
   registry key and host CAs, the drives of drag and drop, the tips, the smooth scrolling of
   the editor, the search of the preferences. The other encoding of the internal editor is
   ISO-8859-1.

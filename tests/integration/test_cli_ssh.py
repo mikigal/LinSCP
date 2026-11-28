@@ -346,6 +346,23 @@ class CommonTests:
         finally:
             os.kill(pid, signal.SIGTERM)
 
+    def test_configured_agent_socket(self):
+        # The socket of the configuration (as of Bitwarden's agent), without
+        # SSH_AUTH_SOCK in the environment; ~ is the home directory
+        socket = self.cli.home / 'agent.sock'
+        agent = subprocess.run(['ssh-agent', '-a', str(socket), '-s'], capture_output=True, text=True, check=True)
+        pid = int(agent.stdout.split('SSH_AGENT_PID=')[1].split(';')[0])
+        try:
+            subprocess.run(['ssh-add', str(SSHD.client_key)], env=dict(os.environ, SSH_AUTH_SOCK=str(socket)),
+                           capture_output=True, check=True)
+            result = self.session('pwd', check=False, open_args={'privatekey': False})
+            self.assertEqual(result.returncode, 1, result)
+            result = self.session('pwd', args=('/rawconfig', 'Security\\AuthAgentSocket=~/agent.sock'),
+                                  open_args={'privatekey': False})
+            self.assertIn('Authenticated', result.stdout)
+        finally:
+            os.kill(pid, signal.SIGTERM)
+
     def test_passphrase(self):
         protected = self.work / 'protected.ppk'
         result = self.cli.run('/keygen', key_file(), '/output=%s' % protected, '/changepassphrase=secret')
