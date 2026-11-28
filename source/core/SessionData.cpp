@@ -767,8 +767,8 @@ void TSessionData::DoLoad(
   {
     LOADING_UNSAFE;
     GssLibList = Storage->ReadString(L"GSSLibs", GssLibList);
+    GssLibCustom = Storage->ReadString(L"GSSCustom", GssLibCustom);
   }
-  GssLibCustom = Storage->ReadString(L"GSSCustom", GssLibCustom);
   PublicKeyFile = Storage->ReadString(L"PublicKeyFile", PublicKeyFile);
   DetachedCertificate = Storage->ReadString(L"DetachedCertificate", DetachedCertificate);
   AddressFamily = static_cast<TAddressFamily>
@@ -980,7 +980,11 @@ void TSessionData::DoLoad(
   Link = Storage->ReadString(L"Link", Link);
   NameOverride = Storage->ReadString(L"NameOverride", NameOverride);
 
-  PuttySettings = Storage->ReadString(L"PuttySettings", PuttySettings);
+  if (!Unsafe)
+  {
+    LOADING_UNSAFE;
+    PuttySettings = Storage->ReadString(L"PuttySettings", PuttySettings);
+  }
 
   CustomParam1 = Storage->ReadString(L"CustomParam1", CustomParam1);
   CustomParam2 = Storage->ReadString(L"CustomParam2", CustomParam2);
@@ -1689,7 +1693,7 @@ UnicodeString ConvertPathFromOpenssh(const UnicodeString & Path)
   return Result;
 }
 //---------------------------------------------------------------------
-void TSessionData::ImportFromOpenssh(TStrings * Lines)
+void TSessionData::ImportFromOpenssh(TStrings * Lines, bool IsJump)
 {
   bool SkippingSection = false;
   std::unique_ptr<TStrings> UsedDirectives(CreateSortedStringList());
@@ -1773,7 +1777,7 @@ void TSessionData::ImportFromOpenssh(TStrings * Lines)
           }
           else if (SameText(Directive, L"GSSAPIDelegateCredentials"))
           {
-            AuthGSSAPIKEX = OpensshBoolValue(Value);
+            GSSAPIFwdTGT = OpensshBoolValue(Value);
           }
           else if (SameText(Directive, L"Hostname"))
           {
@@ -1799,10 +1803,11 @@ void TSessionData::ImportFromOpenssh(TStrings * Lines)
           {
             UserName = Value;
           }
-          else if (SameText(Directive, L"ProxyJump"))
+          // multiple jumps are not supported
+          else if (!IsJump && SameText(Directive, L"ProxyJump"))
           {
             UnicodeString Jump = Value;
-            // multiple jumps are not supported
+            // dtto
             if (Jump.Pos(L",") == 0)
             {
               std::unique_ptr<TSessionData> JumpData(new TSessionData(EmptyStr));
@@ -1811,7 +1816,7 @@ void TSessionData::ImportFromOpenssh(TStrings * Lines)
                   !JumpData->HostName.IsEmpty())
               {
                 JumpData->Name = JumpData->HostName;
-                JumpData->ImportFromOpenssh(Lines);
+                JumpData->ImportFromOpenssh(Lines, true);
 
                 Tunnel = true;
                 TunnelHostName = JumpData->HostName;
@@ -2046,6 +2051,7 @@ void __fastcall TSessionData::Remove()
     {
       Remove(Storage, InternalStorageKey);
     }
+    Storage->Flush();
   }
   catch (...) { Finally.Unwind(); } }
 }
@@ -2068,6 +2074,7 @@ void __fastcall TSessionData::CacheHostKeyIfNotCached()
       // modified to accept also fingerprint
       Storage->WriteString(HostKeyName, HostKey);
     }
+    Storage->Flush();
   }
 }
 //---------------------------------------------------------------------
@@ -5016,6 +5023,7 @@ void __fastcall TStoredSessionList::DoSave(bool All, bool Explicit,
     {
       DoSave(Storage, All, RecryptPasswordOnly, RecryptPasswordErrors);
     }
+    Storage->Flush();
   }
   catch (...) { Finally.Unwind(); } }
 
@@ -5240,7 +5248,7 @@ void TStoredSessionList::ImportFromOpenssh(TStrings * Lines)
             Data->CopyData(DefaultSettings);
             Data->Name = Name;
             Data->HostName = Name;
-            Data->ImportFromOpenssh(Lines);
+            Data->ImportFromOpenssh(Lines, false);
             Add(Data.release());
             Hosts->Add(Name);
           }
@@ -5263,6 +5271,7 @@ void __fastcall TStoredSessionList::Export(const UnicodeString FileName)
     {
       Save(Storage, true);
     }
+    Storage->Flush();
   }
   catch (...) { Finally.Unwind(); } }
 }
@@ -5323,6 +5332,7 @@ void __fastcall TStoredSessionList::Cleanup()
       Storage->AccessMode = smReadWrite;
       if (Storage->OpenRootKey(False))
         Storage->RecursiveDeleteSubKey(Configuration->StoredSessionsSubKey);
+      Storage->Flush();
     }
     catch (...) { Finally.Unwind(); } }
   }
@@ -5601,6 +5611,7 @@ void TStoredSessionList::ImportHostKeys(
   std::unique_ptr<THierarchicalStorage> TargetStorage(CreateHostKeysStorageForWriting());
 
   ImportHostKeys(SourceStorage, TargetStorage.get(), Sessions, OnlySelected, false);
+  TargetStorage->Flush();
 }
 //---------------------------------------------------------------------------
 void TStoredSessionList::ImportHostKeys(
@@ -5634,6 +5645,7 @@ void __fastcall TStoredSessionList::ImportSelectedKnownHosts(TStoredSessionList 
       }
     }
   }
+  Storage->Flush();
 }
 //---------------------------------------------------------------------------
 void TStoredSessionList::SelectKnownHostsForSelectedSessions(
