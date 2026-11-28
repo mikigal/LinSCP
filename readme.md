@@ -13,7 +13,7 @@ from WinSCP's own protocol core. It is a port, not a rewrite.
 [![Platform: Linux / Wayland](https://img.shields.io/badge/platform-Linux%20%C2%B7%20Wayland-1793d1?logo=linux&logoColor=white)](#building)
 [![Qt 6](https://img.shields.io/badge/Qt-6-41cd52?logo=qt&logoColor=white)](https://www.qt.io/)
 [![C++17 / Clang](https://img.shields.io/badge/C%2B%2B17-Clang-f34b7d?logo=llvm&logoColor=white)](#building)
-[![Core: WinSCP 6.7.1](https://img.shields.io/badge/core-WinSCP%206.7.1-2b6cb0)](https://winscp.net/)
+[![Core: WinSCP 6.7.2](https://img.shields.io/badge/core-WinSCP%206.7.2-2b6cb0)](https://winscp.net/)
 [![Tests: 348](https://img.shields.io/badge/tests-348%20%C2%B7%20ASan%2BUBSan-2ea44f)](docs/ARCHITECTURE.md#testing)
 
 [Screenshots](#screenshots) ·

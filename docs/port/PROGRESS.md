@@ -2,6 +2,30 @@
 
 Newest first. Milestones are defined in `PLAN.md`, section 7.
 
+## Upstream merge: core 6.7.2 (2026-11-28)
+
+`upstream-converted` converts upstream `ae30304af` (2026-11-26; 40 commits after `246bbd423`)
+and is merged into `master`. The clone had neither the `upstream` remote nor the
+`upstream-converted` branch; the branch was recreated at the previous conversion `794d21823`
+(the second parent of the last merge), the remote as in `UPSTREAM.md`.
+
+- Upstream raises the core to 6.7.2 (a development version, not released yet), so LinSCP is
+  6.7.2.1. The readme's core badge says 6.7.2.
+- The core receives upstream's fixes: URLs no longer load PuTTY settings and the custom GSSAPI
+  library (Issue 2485, unsafe settings), the OpenSSH import of a cyclic `ProxyJump` and of
+  `GSSAPIDelegateCredentials` (Issues 2494, 2493), a failed SCP upload (2492), a failed save of
+  the configuration (2487, explicit `THierarchicalStorage::Flush` after every write; our own
+  code writes only through the core's `DoSave`, and the debug check of a missing `Flush` in
+  `~TIniFileStorage` is off without `_DEBUG`), and a double free in FileZilla.
+- Upstream's new `TIniFileStorage::Flush` keeps the flushed contents in `FOriginal` and the
+  destructor flushes last, so every INI storage leaked a `TStringList` (LeakSanitizer failed
+  every test that saves the configuration): the destructor deletes it
+  (`core/HierarchicalStorage.cpp`, `LinSCP:` edit).
+- Upstream's other GUI changes (window placement on the work area, accessibility annotations of
+  message boxes, dark mode column headers, Properties without themes) are VCL/Win32 only.
+  Expat 2.11.0 arrives in `libs/expat`, which is not built (the system expat is used). The only
+  conflict was `readme.md` (LinSCP's version kept). No form texts changed.
+
 ## Version numbering (2026-10-26)
 
 LinSCP has its own version, `project(LinSCP VERSION ...)` in `CMakeLists.txt` (PLAN.md,

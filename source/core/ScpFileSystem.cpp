@@ -1704,34 +1704,7 @@ void __fastcall TSCPFileSystem::CopyToRemote(TStrings * FilesToCopy,
 
   { ::rtl::TFinally Finally([&]()
   {
-    // Tell remote side, that we're done.
-    if (FTerminal->Active)
-    {
-      try
-      {
-        if (!GotLastLine)
-        {
-          if (CopyBatchStarted && !FScpFatalError)
-          {
-            // What about case, remote side sends fatal error ???
-            // (Not sure, if it causes remote side to terminate scp)
-            FSecureShell->SendLine(L"E");
-            SCPResponse();
-          }
-          /* TODO 1 : Show stderror to user? */
-          FSecureShell->ClearStdError();
-
-          ReadCommandOutput(coExpectNoOutput | coWaitForLastLine | coOnlyReturnCode |
-            (Failed ? 0 : coRaiseExcept));
-        }
-      }
-      catch (Exception &E)
-      {
-        // Only log error message (it should always succeed, but
-        // some pending error maybe in queue) }
-        FTerminal->Log->AddException(&E);
-      }
-    }
+    CopyToRemoteFinalize(CopyBatchStarted, Failed, GotLastLine);
   }); try
   {
     try
@@ -1891,6 +1864,38 @@ void __fastcall TSCPFileSystem::CopyToRemote(TStrings * FilesToCopy,
     Failed = false;
   }
   catch (...) { Finally.Unwind(); } }
+}
+//---------------------------------------------------------------------------
+void TSCPFileSystem::CopyToRemoteFinalize(bool CopyBatchStarted, bool Failed, bool GotLastLine)
+{
+  // Tell remote side, that we're done.
+  if (FTerminal->Active)
+  {
+    try
+    {
+      if (!GotLastLine)
+      {
+        if (CopyBatchStarted && !FScpFatalError)
+        {
+          // What about case, remote side sends fatal error ???
+          // (Not sure, if it causes remote side to terminate scp)
+          FSecureShell->SendLine(L"E");
+          SCPResponse();
+        }
+        /* TODO 1 : Show stderror to user? */
+        FSecureShell->ClearStdError();
+
+        ReadCommandOutput(coExpectNoOutput | coWaitForLastLine | coOnlyReturnCode |
+          (Failed ? 0 : coRaiseExcept));
+      }
+    }
+    catch (Exception &E)
+    {
+      // Only log error message (it should always succeed, but
+      // some pending error maybe in queue) }
+      FTerminal->Log->AddException(&E);
+    }
+  }
 }
 //---------------------------------------------------------------------------
 void __fastcall TSCPFileSystem::Source(
